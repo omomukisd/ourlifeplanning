@@ -106,6 +106,7 @@ export default function App() {
             result={results[scenario.id]}
             scenarioName={scenario.name}
             pensionAdjust={scenario.pensionAdjust}
+            scenario={scenario}
           />
         )}
       </main>

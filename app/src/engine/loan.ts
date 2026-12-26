@@ -61,22 +61,35 @@ export function rateAt(loan: Loan, scenario: Scenario, startYear: number, year: 
   return rate + increase
 }
 
+/** 1か月分の返済 */
+export interface LoanMonth {
+  year: number
+  month: number
+  /** その月に払う額（利息＋元金） */
+  payment: number
+  interest: number
+  principal: number
+  /** 返済後の残高 */
+  balance: number
+  /** その月の年利 */
+  rate: number
+}
+
 /**
- * ローンを月ごとに返済し、年ごとにまとめる。
- * 借りた翌月から返済が始まる（借りたのが未来なら、その翌月から）。借りる前の残高は 0。
+ * ローンを月ごとに返済する。startYear の1月から endYear の12月まで、返済のある月だけを返す。
+ * 借りた翌月から返済が始まる（借りたのが未来なら、その翌月から）。
  * 金利が変わった月から、その時点の残高と残り回数で返済額を計算し直す（5年ルール・125%ルールは使わない）。
  */
-export function loanSchedule(loan: Loan, scenario: Scenario, startYear: number, endYear: number): Map<number, LoanYear> {
-  const out = new Map<number, LoanYear>()
+export function loanMonths(loan: Loan, scenario: Scenario, startYear: number, endYear: number): LoanMonth[] {
+  const out: LoanMonth[] = []
   const first = firstPaymentIndex(loan)
   let { balance, remainingMonths: remaining } = loanStateAt(loan, startYear)
   let currentRate: number | null = null
   let monthly = 0
   for (let year = startYear; year <= endYear; year++) {
-    let payment = 0
     for (let month = 1; month <= 12; month++) {
       if (monthIndex(year, month) < first) continue
-      if (remaining <= 0 || balance <= 0) break
+      if (remaining <= 0 || balance <= 0) return out
       const rate = rateAt(loan, scenario, startYear, year, month)
       if (rate !== currentRate) {
         currentRate = rate
@@ -84,18 +97,34 @@ export function loanSchedule(loan: Loan, scenario: Scenario, startYear: number, 
       }
       const interest = balance * (rate / 12)
       let principal = monthly - interest
-      let paid = monthly
-      if (principal >= balance || remaining === 1) {
-        principal = balance
-        paid = balance + interest
-      }
+      if (principal >= balance || remaining === 1) principal = balance
       balance -= principal
       remaining -= 1
-      payment += paid
+      out.push({ year, month, payment: principal + interest, interest, principal, balance: Math.max(0, balance), rate })
+    }
+  }
+  return out
+}
+
+/** 月ごとの返済を年ごとにまとめる。借りる前の残高は 0 */
+export function loanSchedule(loan: Loan, scenario: Scenario, startYear: number, endYear: number): Map<number, LoanYear> {
+  const out = new Map<number, LoanYear>()
+  const months = loanMonths(loan, scenario, startYear, endYear)
+  const first = firstPaymentIndex(loan)
+  let balance = loanStateAt(loan, startYear).balance
+  let rate = loan.rate
+  let k = 0
+  for (let year = startYear; year <= endYear; year++) {
+    let payment = 0
+    while (k < months.length && months[k].year === year) {
+      payment += months[k].payment
+      balance = months[k].balance
+      rate = months[k].rate
+      k++
     }
     // 年末（12月）の時点でまだ借りていなければ残高 0
     const borrowed = monthIndex(year, 12) >= first - 1
-    out.set(year, { payment, endBalance: borrowed ? Math.max(0, balance) : 0, rate: currentRate ?? loan.rate })
+    out.set(year, { payment, endBalance: borrowed ? Math.max(0, balance) : 0, rate })
   }
   return out
 }

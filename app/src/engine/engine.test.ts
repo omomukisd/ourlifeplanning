@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { expenseMovingAverage, planMonthly, summarize, upsertActual } from './actuals'
 import { defaultChildPlan, planFromSteps, stepsFromPlan } from './education'
 import { lifeEvents } from './events'
-import { annuityPayment, lastPayment, loanSchedule, loanStateAt } from './loan'
+import { annuityPayment, lastPayment, loanMonths, loanSchedule, loanStateAt } from './loan'
 import { migrateHousehold } from './migrate'
 import { pensionDetail } from './pension'
 import { estimateGrossFromNet, netFromGross } from './tax'
@@ -63,6 +63,24 @@ describe('1年分の計算（ドメイン設計 §9）', () => {
 })
 
 describe('ローン', () => {
+  it('月ごとの返済は利息＋元金で、年の合計と残高が年ごとの計算と一致する', () => {
+    const loan = mortgage({ rateChanges: [{ year: Y0 + 2, month: 4, rate: 0.02 }] })
+    const months = loanMonths(loan, flat, Y0, Y0 + 40)
+    const years = loanSchedule(loan, flat, Y0, Y0 + 40)
+    for (const m of months) expect(m.payment).toBeCloseTo(m.interest + m.principal, 6)
+    const sum = months.filter((m) => m.year === Y0 + 2).reduce((a, m) => a + m.payment, 0)
+    expect(sum).toBeCloseTo(years.get(Y0 + 2)!.payment, 4)
+    const dec = months.find((m) => m.year === Y0 + 5 && m.month === 12)!
+    expect(dec.balance).toBeCloseTo(years.get(Y0 + 5)!.endBalance, 4)
+    // 金利が上がった月から利息が増える
+    const mar = months.find((m) => m.year === Y0 + 2 && m.month === 3)!
+    const apr = months.find((m) => m.year === Y0 + 2 && m.month === 4)!
+    expect(apr.interest).toBeGreaterThan(mar.interest * 1.5)
+    // 最後は残高 0、利息は少しずつ減る
+    expect(months[months.length - 1].balance).toBeCloseTo(0, 4)
+    expect(months[1].interest).toBeLessThan(months[0].interest)
+  })
+
   it('元利均等の返済額と1年後の残高', () => {
     expect(Math.round(annuityPayment(30_000_000, 0.01 / 12, 360))).toBe(96_492)
     const y = loanSchedule(mortgage(), flat, Y0, Y0 + 1).get(Y0)!

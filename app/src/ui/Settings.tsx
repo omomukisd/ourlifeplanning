@@ -9,7 +9,8 @@ import {
 import { annuityPayment, borrowMonthOf, firstPaymentIndex, lastPayment, loanStateAt } from '../engine/loan'
 import { DEFAULT_INCOME_CURVE } from '../engine/sample'
 import { estimateGrossFromNet } from '../engine/tax'
-import type { AccountTypeId, Household, Loan, Person, ReturnKey, SimulationResult, YearRow } from '../engine/types'
+import type { AccountTypeId, Household, Loan, Person, ReturnKey, Scenario, SimulationResult, YearRow } from '../engine/types'
+import { LoanBreakdown } from './LoanBreakdown'
 import { StackedAreaChart } from './StackedAreaChart'
 import { exportJson, importJson } from '../storage'
 import { CheckField, ManField, NumField, PctField, SelectField, TextField } from './fields'
@@ -27,9 +28,11 @@ interface Props {
   scenarioName: string
   /** シナリオの年金の目減り */
   pensionAdjust: number
+  /** 選んでいるシナリオ（ローンの金利上昇に使う） */
+  scenario: Scenario
 }
 
-export function Settings({ household: h, update, replace, resetToSample, shared, result, scenarioName, pensionAdjust }: Props) {
+export function Settings({ household: h, update, replace, resetToSample, shared, result, scenarioName, pensionAdjust, scenario }: Props) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [history, setHistory] = useState<HistoryEntry[] | null>(null)
   const adults = h.persons.filter((p) => p.role === 'adult')
@@ -141,6 +144,10 @@ export function Settings({ household: h, update, replace, resetToSample, shared,
                 <LoanSummary loan={l} startYear={h.startYear} />
                 <CheckField label="変動金利（シナリオの金利上昇を足す）" checked={l.followsMarketRate} onChange={(v) => update((d) => { d.loans[i].followsMarketRate = v })} />
               </div>
+              <details className="loan-detail">
+                <summary>月々の返済の内訳（利息と元金）を見る</summary>
+                <LoanBreakdown loan={l} scenario={scenario} startYear={h.startYear} />
+              </details>
               <div className="flabel" style={{ fontSize: 12, color: 'var(--ink-2)', margin: '12px 0 6px' }}>決まっている金利の変更</div>
               {l.rateChanges.map((c, ci) => (
                 <div className="fields" key={ci} style={{ gridTemplateColumns: '1fr 1fr 1fr auto', alignItems: 'end', marginBottom: 8 }}>
